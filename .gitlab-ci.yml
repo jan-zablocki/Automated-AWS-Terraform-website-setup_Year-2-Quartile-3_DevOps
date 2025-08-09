@@ -1,0 +1,77 @@
+stages:
+  - build
+  - deploy
+  - dockerize
+  - terraform
+
+default:
+  cache:
+    key: ${CI_COMMIT_REF_SLUG}
+    paths:
+      - frontend/build/web
+      - frontend/build/app
+      - backend/build/libs
+      - backend/build/test-results
+
+build_backend:
+  image: gradle:8.7.0-jdk21
+  stage: build
+  script:
+    - cd backend
+    - export DOCKER_ENV=true
+    - ./gradlew build #Auto test while building backend.
+    - ls
+  artifacts:
+    paths:
+      - backend/build/libs/playlist-0.0.1-SNAPSHOT.jar
+      - backend/build/test-results/test/*.xml
+
+build_frontend_web:
+  image: ghcr.io/cirruslabs/flutter
+  stage: build
+  script:
+    - cd frontend
+    - echo "SCHEME=http\nAPI_URL=localhost:8080" > dotenv_prod
+    - echo "SCHEME=http\nAPI_URL=localhost:8080" > dotenv_dev
+    - flutter pub get
+    - dart run build_runner build --delete-conflicting-outputs
+    - flutter build web -t lib/main_prod.dart
+    - ls
+  artifacts:
+    paths:
+      - frontend/build/web
+
+build_frontend_apk:
+  image: ghcr.io/cirruslabs/flutter
+  stage: build
+  script:
+    - cd frontend
+    - echo "SCHEME=http\nAPI_URL=10.0.2.2:8080" > dotenv_prod
+    - echo "SCHEME=http\nAPI_URL=10.0.2.2:8080" > dotenv_dev
+    - flutter pub get
+    - dart run build_runner build --delete-conflicting-outputs
+    - flutter build apk -t lib/main_prod.dart
+  artifacts:
+    paths:
+      - frontend/build/app/outputs/flutter-apk
+
+dockerize_backend:
+  image: docker
+  stage: dockerize
+  services:
+    - docker:20.10.16-dind
+  script:
+    - cd backend
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker build -t registry.gitlab.com/saxion.nl/hbo-ict/2.3-devops/2023-2024/exam-assignment/52/backend .
+    - docker push registry.gitlab.com/saxion.nl/hbo-ict/2.3-devops/2023-2024/exam-assignment/52/backend
+  dependencies:
+    - build_frontend_web
+
+build_terraform:
+  stage: terraform
+  image: registry.gitlab.com/gitlab-org/cloud-deploy/aws-base:latest
+  script:
+    - aws s3 cp frontend/build/web s3://best-song-ever-frontend-bucket/ --recursive
+  dependencies:
+    - build_frontend_web

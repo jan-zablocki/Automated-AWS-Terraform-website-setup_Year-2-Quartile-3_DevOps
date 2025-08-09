@@ -1,0 +1,44 @@
+version: '3.0'
+
+services:
+  flutter:
+    build: ./frontend
+    container_name: frontend
+    ports: 
+      - "80:80"  
+    depends_on:
+      gradle:
+        condition: service_healthy
+
+  gradle:
+    build: ./backend
+    container_name: backend
+    ports:
+      - "8080:8080"
+    environment:
+      - DB_HOST=mariadb
+      - DB_USER=playlist
+      - DB_PASSWORD=root_password
+      - DOCKER_ENV=true
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "http://localhost:8080/api/songs"] 
+      interval: 1m
+      timeout: 5s
+      retries: 5
+
+  mariadb:
+    image: mariadb:latest
+    container_name: database
+    environment:
+      - MYSQL_ROOT_PASSWORD=root_password
+      - MYSQL_DATABASE=playlist
+      - MYSQL_USER=playlist
+      - MYSQL_PASSWORD=root_password
+    healthcheck:
+      test: [ "CMD", "healthcheck.sh", "--connect", "--innodb_initialized" ]
+      interval: 1m
+      timeout: 5s
+      retries: 3
